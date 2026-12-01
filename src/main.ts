@@ -22,11 +22,11 @@ panel.append(lampBtn, sndBtn);
 
 const hint = document.createElement('p');
 hint.className = 'hint';
-hint.textContent = 'Tap the water to feed · music starts with your first tap';
+hint.textContent = 'TAP THE WATER TO FEED  ·  ♪ MUSIC STARTS ON FIRST TAP';
 
 const intro = document.createElement('div');
 intro.className = 'intro';
-intro.innerHTML = '<h1>Living Fishtank</h1><p>a little world under glass</p>';
+intro.innerHTML = '<h1>LIVING FISHTANK</h1><p>a little world under glass</p><p class="blink">▶ tap to dive in</p>';
 
 app.append(panel, hint, intro);
 
@@ -415,53 +415,59 @@ function chestSprite(open: boolean): HTMLCanvasElement {
 let chestClosed: HTMLCanvasElement;
 let chestOpen: HTMLCanvasElement;
 
-// ---------- glow + bokeh sprites (full resolution) ----------
-function glowSprite(color: string): HTMLCanvasElement {
-  const [c, g] = makeCanvas(128, 128);
-  const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-  gr.addColorStop(0, color);
-  gr.addColorStop(0.35, color.replace(/[\d.]+\)$/, '0.35)'));
-  gr.addColorStop(1, color.replace(/[\d.]+\)$/, '0)'));
-  g.fillStyle = gr;
-  g.fillRect(0, 0, 128, 128);
+// ---------- pixel light sprites ----------
+// Light, glow and bubbles live on the same pixel grid as everything else, built from dithered pixels.
+function haloSprite(w: number, h: number, color: string): HTMLCanvasElement {
+  const [c, g] = makeCanvas(w, h);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const d = ((x + 0.5 - w / 2) / (w / 2)) ** 2 + ((y + 0.5 - h / 2) / (h / 2)) ** 2;
+      const v = 1 - d;
+      if (v <= 0 || v < bayer(x, y) * 0.9) continue;
+      g.fillStyle = v > 0.55 ? color : color.replace(/[\d.]+\)$/, '0.45)');
+      g.fillRect(x, y, 1, 1);
+    }
+  }
   return c;
 }
-const GLOW_CYAN = glowSprite('rgba(90, 240, 255, 1)');
-const GLOW_GOLD = glowSprite('rgba(255, 200, 90, 1)');
-const GLOW_WARM = glowSprite('rgba(255, 240, 200, 1)');
-const BOKEH = (() => {
-  const [c, g] = makeCanvas(128, 128);
-  const gr = g.createRadialGradient(64, 64, 0, 64, 64, 62);
-  gr.addColorStop(0, 'rgba(220,255,250,0.18)');
-  gr.addColorStop(0.8, 'rgba(220,255,250,0.26)');
-  gr.addColorStop(0.93, 'rgba(240,255,252,0.4)');
-  gr.addColorStop(1, 'rgba(240,255,252,0)');
-  g.fillStyle = gr;
-  g.fillRect(0, 0, 128, 128);
+const HALO_CYAN = haloSprite(30, 14, 'rgba(80, 235, 255, 1)');
+const HALO_GOLD = haloSprite(64, 40, 'rgba(255, 196, 80, 1)');
+const HALO_WARM = haloSprite(26, 26, 'rgba(255, 170, 110, 1)');
+
+const bubbleSprites = [1, 2, 3, 4].map((r) =>
+  buildSprite(r * 2 + 1, r * 2 + 1, (px, py, x, y) => {
+    const d = Math.hypot(px - (r + 0.5), py - (r + 0.5));
+    if (r === 1) return d < 1.2 ? (x === 1 && y === 1 ? '#ffffff' : '#a8ecff') : null;
+    if (x === r - 1 && y === r - 1) return '#ffffff';
+    if (d > r - 0.75 && d <= r + 0.5) return y > r ? '#78d0ec' : '#c4f4ff';
+    if (r >= 3 && (x + y) % 2 === 0 && d < r - 0.75) return 'rgba(190, 240, 255, 0.22)';
+    return null;
+  }, null),
+);
+
+function raySprite(w: number, h: number, slope: number): HTMLCanvasElement {
+  const [c, g] = makeCanvas(w + h * slope + h * 0.08 + 4, h);
+  for (let y = 0; y < h; y++) {
+    const ww = w + y * 0.08;
+    const vf = (1 - y / h) ** 1.3;
+    for (let k = 0; k < ww; k++) {
+      const e = 1 - Math.abs((k / ww) * 2 - 1);
+      const v = Math.pow(e, 0.8) * vf;
+      const x = Math.round(y * slope + k);
+      if (v < bayer(x, y) * 0.95 + 0.03) continue;
+      g.fillStyle = v > 0.5 ? 'rgba(235, 255, 245, 0.9)' : 'rgba(215, 250, 240, 0.5)';
+      g.fillRect(x, y, 1, 1);
+    }
+  }
   return c;
-})();
-const RAY = (() => {
-  const [c, g] = makeCanvas(128, 512);
-  const v = g.createLinearGradient(0, 0, 0, 512);
-  v.addColorStop(0, 'rgba(230,255,245,1)');
-  v.addColorStop(0.6, 'rgba(210,250,240,0.45)');
-  v.addColorStop(1, 'rgba(200,245,240,0)');
-  g.fillStyle = v;
-  g.fillRect(0, 0, 128, 512);
-  g.globalCompositeOperation = 'destination-in';
-  const h = g.createLinearGradient(0, 0, 128, 0);
-  h.addColorStop(0, 'rgba(0,0,0,0)');
-  h.addColorStop(0.5, 'rgba(0,0,0,1)');
-  h.addColorStop(1, 'rgba(0,0,0,0)');
-  g.fillStyle = h;
-  g.fillRect(0, 0, 128, 512);
-  return c;
-})();
+}
+let rays: { spr: HTMLCanvasElement; base: number; phase: number }[] = [];
 
 // ---------- world state ----------
-let W = 0, H = 0, dpr = 1;
-let P = 2; // CSS px per mid-layer pixel
-let LW = 0, LH = 0; // mid layer size
+let W = 0, H = 0;
+let P = 3; // CSS px per tank pixel
+let LW = 0, LH = 0; // tank size in pixels
+const PAR = 12; // parallax margin, in tank pixels
 let sandTop = 0;
 let lampOn = !location.hash.includes('night');
 let light = 1;
@@ -470,14 +476,13 @@ let mx = 0, my = 0, tmx = 0, tmy = 0; // parallax
 const music = new Ambient();
 let wantSound = true;
 
-const [mid, midx] = makeCanvas(1, 1);
+const midx = ctx;
 const [stat, statx] = makeCanvas(1, 1); // static sand, rocks, decor
-const [far, farx] = makeCanvas(1, 1); // half-res, drawn soft
-const [front, frontx] = makeCanvas(1, 1); // half-res, drawn blurred and big
-const [bg, bgx] = makeCanvas(1, 1); // full-res water backdrop
+const [far, farx] = makeCanvas(1, 1); // distant layer in foggy colours
+const [front, frontx] = makeCanvas(1, 1); // half-res, drawn 2x: chunky near pixels
+const [bg, bgx] = makeCanvas(1, 1); // dithered water backdrop
 const [vig, vigx] = makeCanvas(1, 1);
-const [cau, caux] = makeCanvas(200, 112);
-const cauImg = caux.createImageData(200, 112);
+const [cau, caux] = makeCanvas(1, 1);
 
 const sandProfile: number[] = [];
 const sandY = (x: number): number => sandProfile[clamp(Math.round(x), 0, LW - 1)] ?? LH;
@@ -523,7 +528,7 @@ function makeFish(sp: Species, x: number, y: number): Fish {
   const hues = [0, 25, 45, 160, 195, 270, 300, 330];
   const f: Fish = {
     sp, x, y, vx: rand(-5, 5), vy: 0, face: Math.random() < 0.5 ? 1 : -1,
-    speed: SPEED[sp] * rand(0.85, 1.15), wag: Math.random() * 8, tx: x, ty: y, retarget: 0,
+    speed: SPEED[sp] * 0.75 * rand(0.85, 1.15), wag: Math.random() * 8, tx: x, ty: y, retarget: 0,
     hue: sp === 'guppy' ? hues[Math.floor(Math.random() * hues.length)]! : 0,
     startle: 0, full: rand(0, 8), bubbleT: rand(4, 20), bob: Math.random() * TAU,
   };
@@ -690,53 +695,56 @@ function drawStatic(): void {
   }
 }
 
-function drawBackdrop(): void {
-  // full-res water body
-  bg.width = Math.ceil(W * 1.06 * dpr);
-  bg.height = Math.ceil(H * dpr);
-  bgx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const bw = W * 1.06;
-  const water = bgx.createLinearGradient(0, 0, 0, H);
-  water.addColorStop(0, '#2fb3b8');
-  water.addColorStop(0.18, '#1a8aa0');
-  water.addColorStop(0.5, '#0f5c80');
-  water.addColorStop(0.85, '#0a3456');
-  water.addColorStop(1, '#071f38');
-  bgx.fillStyle = water;
-  bgx.fillRect(0, 0, bw, H);
-  const glow = bgx.createRadialGradient(bw * 0.38, -H * 0.1, 0, bw * 0.38, -H * 0.1, H * 0.9);
-  glow.addColorStop(0, 'rgba(190, 255, 235, 0.45)');
-  glow.addColorStop(1, 'rgba(190, 255, 235, 0)');
-  bgx.fillStyle = glow;
-  bgx.fillRect(0, 0, bw, H);
-  // distant soft hills
-  const yb = sandTop * P;
-  for (let layer = 0; layer < 3; layer++) {
-    bgx.fillStyle = ['rgba(14,80,104,0.45)', 'rgba(10,62,88,0.55)', 'rgba(8,46,72,0.6)'][layer]!;
-    bgx.beginPath();
-    bgx.moveTo(0, H);
-    for (let x = 0; x <= bw + 20; x += 16) {
-      const y = yb - (110 - layer * 38) * (P / 2) + Math.sin(x * (0.003 + layer * 0.002) + layer * 2.1) * 40 + noise(x * 0.01, layer) * 50;
-      bgx.lineTo(x, y);
-    }
-    bgx.lineTo(bw, H);
-    bgx.fill();
-  }
+const WATER = ['#9af2e2', '#62dcd6', '#3cbccb', '#2698b6', '#1b7aa0', '#155e88', '#10466e', '#0b3356', '#082442'];
+function hexRgb(h: string): [number, number, number] {
+  return [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+}
+const WATER_RGB = WATER.map(hexRgb);
 
-  // vignette + surface sheen
-  vig.width = Math.ceil(W * dpr);
-  vig.height = Math.ceil(H * dpr);
-  vigx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const v = vigx.createRadialGradient(W / 2, H * 0.45, Math.min(W, H) * 0.35, W / 2, H * 0.5, Math.hypot(W, H) * 0.62);
-  v.addColorStop(0, 'rgba(0,0,0,0)');
-  v.addColorStop(1, 'rgba(2,10,22,0.6)');
-  vigx.fillStyle = v;
-  vigx.fillRect(0, 0, W, H);
-  const s = vigx.createLinearGradient(0, 0, 0, 60);
-  s.addColorStop(0, 'rgba(220,255,250,0.35)');
-  s.addColorStop(1, 'rgba(220,255,250,0)');
-  vigx.fillStyle = s;
-  vigx.fillRect(0, 0, W, 60);
+function drawBackdrop(): void {
+  const bw = LW + PAR * 2;
+  bg.width = bw;
+  bg.height = LH;
+  const img = bgx.createImageData(bw, LH);
+  const d = img.data;
+  for (let y = 0; y < LH; y++) {
+    for (let x = 0; x < bw; x++) {
+      const sun = Math.max(0, 1 - Math.hypot((x - bw * 0.36) / (bw * 0.55), y / (LH * 0.6)));
+      const t = clamp((y / (sandTop + 10)) * 0.9 - sun * 0.18 + 0.14, 0, 0.9999);
+      const v = t * (WATER.length - 1);
+      const i = Math.floor(v);
+      const rgb = WATER_RGB[v - i > bayer(x, y) ? Math.min(WATER.length - 1, i + 1) : i]!;
+      const o = (y * bw + x) * 4;
+      d[o] = rgb[0]; d[o + 1] = rgb[1]; d[o + 2] = rgb[2]; d[o + 3] = 255;
+    }
+  }
+  bgx.putImageData(img, 0, 0);
+  // distant hills, flat colours with a dithered crest
+  const hills = ['#11587a', '#0e4868'];
+  hills.forEach((col, layer) => {
+    for (let x = 0; x < bw; x++) {
+      const top = Math.round(sandTop - (46 - layer * 20) + Math.sin(x * (0.014 + layer * 0.01) + layer * 2.1) * 10 + noise(x * 0.04, layer * 7) * 14);
+      bgx.fillStyle = col;
+      for (let y = top; y < LH; y++) if (y > top + 1 || (x + y) % 2 === 0) bgx.fillRect(x, y, 1, 1);
+    }
+  });
+
+  // stepped, dithered vignette
+  vig.width = LW;
+  vig.height = LH;
+  const vi = vigx.createImageData(LW, LH);
+  const vd = vi.data;
+  for (let y = 0; y < LH; y++) {
+    for (let x = 0; x < LW; x++) {
+      const dd = Math.hypot((x - LW / 2) / (LW / 2), (y - LH * 0.45) / (LH * 0.62));
+      const v = clamp((dd - 0.92) / 0.5, 0, 1);
+      if (v <= bayer(x, y)) continue;
+      const o = (y * LW + x) * 4;
+      vd[o] = 2; vd[o + 1] = 8; vd[o + 2] = 20;
+      vd[o + 3] = v > 0.6 ? 110 : 55;
+    }
+  }
+  vigx.putImageData(vi, 0, 0);
 }
 
 // ---------- setup ----------
@@ -804,21 +812,18 @@ function populate(): void {
 function resize(): void {
   W = window.innerWidth;
   H = window.innerHeight;
-  dpr = window.devicePixelRatio >= 1.5 ? 2 : 1;
-  P = Math.max(2, Math.round(Math.min(W / 720, H / 450)));
+  P = Math.max(2, Math.round(Math.min(W / 520, H / 330)));
   const oldW = LW;
   LW = Math.ceil(W / P);
   LH = Math.ceil(H / P);
-  sandTop = LH - Math.max(34, Math.round(LH * 0.17));
-  canvas.width = Math.ceil(W * dpr);
-  canvas.height = Math.ceil(H * dpr);
-  canvas.style.width = `${W}px`;
-  canvas.style.height = `${H}px`;
-  mid.width = LW;
-  mid.height = LH;
-  far.width = Math.ceil(LW / 2);
-  far.height = Math.ceil(LH / 2);
-  front.width = Math.ceil(LW / 2);
+  sandTop = LH - Math.max(30, Math.round(LH * 0.17));
+  canvas.width = LW;
+  canvas.height = LH;
+  canvas.style.width = `${LW * P}px`;
+  canvas.style.height = `${LH * P}px`;
+  far.width = LW + PAR * 2;
+  far.height = LH;
+  front.width = Math.ceil((LW + PAR * 4) / 2);
   front.height = Math.ceil(LH / 2);
   if (oldW !== LW || fish.length === 0) populate();
   else for (const f of fish) pickTarget(f);
@@ -826,6 +831,11 @@ function resize(): void {
   drawStatic();
   chestClosed = chestSprite(false);
   chestOpen = chestSprite(true);
+  rays = [0, 1, 2, 3, 4, 5].map((i) => ({ spr: raySprite(10 + ((i * 7) % 5) * 4, sandTop, 0.42), base: (i + 0.2) / 6, phase: rand(0, TAU) }));
+  cauTop = Math.min(...sandProfile) - 1;
+  cau.width = LW;
+  cau.height = LH - cauTop;
+  cauT = -1;
 }
 
 // ---------- behaviour ----------
@@ -1034,27 +1044,27 @@ function plantPixels(g: CanvasRenderingContext2D, p: Plant, baseX: number, base:
 function drawFarLayer(t: number): void {
   const fw = far.width, fh = far.height;
   farx.clearRect(0, 0, fw, fh);
-  const base = Math.round((sandTop / 2) - 4);
+  const base = sandTop - 4;
   for (const p of farPlants) {
-    plantPixels(farx, p, Math.round(p.x * fw), base + Math.round(Math.sin(p.x * 20) * 3), Math.round(p.h * base * 0.7), t * 0.8, null, p.blades % 2 ? '#145e6e' : '#11505f');
+    plantPixels(farx, p, Math.round(p.x * fw), base + Math.round(Math.sin(p.x * 20) * 4), Math.round(p.h * base * 0.5), t * 0.8, null, p.blades % 2 ? '#1a6c84' : '#165c74');
   }
   // a distant school drifting by
   farSchool.t += 0.016;
-  const sx = ((farSchool.t * 6) % (fw + 120)) - 60;
-  const sy = fh * 0.32 + Math.sin(farSchool.t * 0.3) * 10;
-  farx.fillStyle = '#2a8aa0';
+  const sx = ((farSchool.t * 9) % (fw + 160)) - 80;
+  const sy = fh * 0.34 + Math.sin(farSchool.t * 0.3) * 14;
+  farx.fillStyle = '#3c9cb2';
   farSchool.seeds.forEach((sd, i) => {
-    const x = Math.round(sx + Math.sin(i * 2.3 + farSchool.t * 0.6) * 18 + sd * 26);
-    const y = Math.round(sy + Math.cos(i * 1.7 + farSchool.t * 0.5) * 8 + (sd - 0.5) * 14);
-    farx.fillRect(x, y, 3, 1);
-    farx.fillRect(x - 1, y - (Math.floor(farSchool.t * 4 + i) % 2), 1, 1);
+    const x = Math.round(sx + Math.sin(i * 2.3 + farSchool.t * 0.6) * 26 + sd * 36);
+    const y = Math.round(sy + Math.cos(i * 1.7 + farSchool.t * 0.5) * 10 + (sd - 0.5) * 18);
+    farx.fillRect(x, y, 4, 2);
+    farx.fillRect(x - 2, y - (Math.floor(farSchool.t * 4 + i) % 2), 2, 2);
   });
 }
 
 function drawFrontLayer(t: number): void {
   const fw = front.width, fh = front.height;
   frontx.clearRect(0, 0, fw, fh);
-  const pal = ['#04140c', '#071e12', '#0c2a18', '#123820', '#1a4a28'];
+  const pal = ['#04140c', '#08200f', '#0e2e16', '#163e20', '#1f4f2a'];
   for (const p of frontPlants) {
     plantPixels(frontx, p, Math.round(p.x * fw), fh + 2, Math.round(p.h * fh), t * 0.7, pal, null);
   }
@@ -1066,31 +1076,38 @@ function drawPlantsMid(t: number): void {
   }
 }
 
-function updateCaustics(t: number): void {
-  const d = cauImg.data;
-  const CW = cau.width, CH = cau.height;
-  let i = 0;
-  for (let y = 0; y < CH; y++) {
-    const fy = y / CH;
-    const fade = clamp((fy - 0.35) / 0.4, 0, 1) * 0.85 + 0.15;
-    for (let x = 0; x < CW; x++) {
-      const px = x * 0.11, py = y * 0.16;
-      const a = Math.sin(px + t * 0.6 + Math.sin(py * 0.9 + t * 0.35) * 1.7);
-      const b = Math.sin(py * 1.2 - t * 0.45 + Math.sin(px * 0.7 - t * 0.28) * 1.5);
-      const c = Math.sin((px - py) * 0.7 + t * 0.3 + Math.sin(px * 0.3 + t * 0.2));
-      const v = Math.min(Math.abs(a + b), Math.abs(b + c), Math.abs(a - c));
-      const l = Math.pow(1 - Math.min(1, v * 1.4), 5);
-      d[i] = 225; d[i + 1] = 255; d[i + 2] = 240;
-      d[i + 3] = l * 255 * fade;
-      i += 4;
+let cauT = -1;
+let cauTop = 0;
+function drawCaustics(t: number): void {
+  const q = Math.floor(t * 12) / 12; // stepped, like sprite animation
+  if (q !== cauT) {
+    cauT = q;
+    caux.clearRect(0, 0, cau.width, cau.height);
+    for (let x = 0; x < LW; x++) {
+      for (let y = sandY(x); y < LH; y++) {
+        const px = x * 0.085, py = y * 0.2;
+        const a = Math.sin(px + q * 0.6 + Math.sin(py * 0.9 + q * 0.35) * 1.7);
+        const b = Math.sin(py * 1.2 - q * 0.45 + Math.sin(px * 0.7 - q * 0.28) * 1.5);
+        const c = Math.sin((px - py) * 0.7 + q * 0.3 + Math.sin(px * 0.3 + q * 0.2));
+        const v = Math.min(Math.abs(a + b), Math.abs(b + c), Math.abs(a - c));
+        const depth = (y - sandTop) / (LH - sandTop);
+        if (v < 0.07) caux.fillStyle = 'rgba(255, 248, 210, 0.7)';
+        else if (v < 0.16 && (x + y) % 2 === 0 && depth < 0.7) caux.fillStyle = 'rgba(255, 240, 200, 0.35)';
+        else continue;
+        caux.fillRect(x, y - cauTop, 1, 1);
+      }
     }
   }
-  caux.putImageData(cauImg, 0, 0);
+  ctx.globalAlpha = light;
+  ctx.drawImage(cau, 0, cauTop);
+  ctx.globalAlpha = 1;
 }
+
+interface Spark { x: number; y: number; t: number }
+const sparks: Spark[] = [];
 
 let last = performance.now();
 let bubbleAcc = 0;
-let cauFrame = 0;
 let bubbleSound = 2;
 
 function frame(now: number): void {
@@ -1110,15 +1127,15 @@ function frame(now: number): void {
     const floor = sandY(p.x) - 1;
     if (p.vy > 0) {
       p.y += p.vy * dt;
-      p.x += Math.sin(p.wob) * 6 * dt;
+      p.x += Math.sin(p.wob) * 5 * dt;
       if (p.y >= floor) { p.y = floor; p.vy = 0; }
     }
     p.life -= dt;
     if (p.life <= 0) food.splice(i, 1);
   }
   bubbleAcc += dt;
-  while (bubbleAcc > 0.1) {
-    bubbleAcc -= 0.1;
+  while (bubbleAcc > 0.11) {
+    bubbleAcc -= 0.11;
     spawnBubble(bubblerX + rand(-2, 2), sandY(bubblerX) - 6, rand(1, 4));
   }
   bubbleSound -= dt;
@@ -1138,13 +1155,13 @@ function frame(now: number): void {
   for (let i = bubbles.length - 1; i >= 0; i--) {
     const b = bubbles[i]!;
     b.wob += dt * 4;
-    b.y += b.vy * dt;
-    b.x += Math.sin(b.wob) * 8 * dt;
+    b.y += b.vy * dt * 0.8;
+    b.x += Math.sin(b.wob) * 7 * dt;
     if (b.y < 5) bubbles.splice(i, 1);
   }
   for (let i = ripples.length - 1; i >= 0; i--) {
     ripples[i]!.t += dt;
-    if (ripples[i]!.t > 1.4) ripples.splice(i, 1);
+    if (ripples[i]!.t > 1) ripples.splice(i, 1);
   }
   for (const m of motes) {
     m.x += m.vx * dt * (0.4 + m.z);
@@ -1153,6 +1170,11 @@ function frame(now: number): void {
     if (m.y > 1.05) { m.y = -0.05; m.x = Math.random(); }
     if (m.x < -0.05) m.x = 1.05;
     if (m.x > 1.05) m.x = -0.05;
+  }
+  if (light > 0.3 && Math.random() < dt * 6) sparks.push({ x: rand(0, LW), y: rand(12, sandTop * 0.85), t: 0 });
+  for (let i = sparks.length - 1; i >= 0; i--) {
+    sparks[i]!.t += dt;
+    if (sparks[i]!.t > 0.8) sparks.splice(i, 1);
   }
   const walk = (w: Walker, lo: number, hi: number): void => {
     w.t += dt;
@@ -1166,197 +1188,132 @@ function frame(now: number): void {
   walk(snail, 16, LW - 16);
   for (const s of shrimps) walk(s, 12, LW - 12);
 
-  // ---- draw: backdrop and far layer (soft, parallax) ----
+  // ---- draw: everything on one pixel grid ----
   const c = ctx;
-  c.setTransform(dpr, 0, 0, dpr, 0, 0);
-  c.imageSmoothingEnabled = true;
-  c.drawImage(bg, -W * 0.03 - mx * 10 * 1, 0, W * 1.06, H);
-
+  c.imageSmoothingEnabled = false;
+  c.drawImage(bg, -PAR - Math.round(mx * 3), 0);
   drawFarLayer(t);
-  c.globalAlpha = 0.85;
-  c.drawImage(far, -mx * 16 - 16, -my * 4, W + 32, (far.height * 2 * P * (W + 32)) / (far.width * 2 * P));
-  c.globalAlpha = 1;
+  c.drawImage(far, -PAR - Math.round(mx * 6), Math.round(-my * 2));
 
-  // depth fog over the far layer
-  const fog = c.createLinearGradient(0, 0, 0, H);
-  fog.addColorStop(0, 'rgba(30, 140, 160, 0.25)');
-  fog.addColorStop(0.7, 'rgba(12, 70, 100, 0.35)');
-  fog.addColorStop(1, 'rgba(8, 40, 70, 0.2)');
-  c.fillStyle = fog;
-  c.fillRect(0, 0, W, H);
-
-  // god rays
   if (light > 0.02) {
-    c.globalCompositeOperation = 'lighter';
-    for (let i = 0; i < 7; i++) {
-      const x = W * ((i + 0.3) / 7) + Math.sin(t * 0.07 + i * 1.9) * 70 - mx * 20;
-      const w = (90 + 70 * Math.sin(i * 3.1)) * (W / 1400 + 0.5);
-      c.globalAlpha = (0.07 + 0.05 * Math.sin(t * 0.31 + i * 2.3)) * light;
-      c.save();
-      c.translate(x, -40);
-      c.rotate(-0.32 + Math.sin(t * 0.05 + i) * 0.03);
-      c.drawImage(RAY, -w / 2, 0, w, H * 1.25);
-      c.restore();
+    for (const r of rays) {
+      const x = Math.round(r.base * LW + Math.sin(t * 0.07 + r.phase) * 18 - mx * 8 - r.spr.width * 0.25);
+      c.globalAlpha = (0.17 + 0.1 * Math.sin(t * 0.3 + r.phase)) * light;
+      c.drawImage(r.spr, x, 0);
     }
     c.globalAlpha = 1;
-    c.globalCompositeOperation = 'source-over';
   }
 
-  // ---- mid layer: crisp pixel art ----
-  midx.clearRect(0, 0, LW, LH);
-  midx.drawImage(stat, 0, 0);
+  c.drawImage(stat, 0, 0);
+  if (light > 0.02) drawCaustics(t);
   drawPlantsMid(t);
   const chs = chest.open ? chestOpen : chestClosed;
-  midx.drawImage(chs, Math.round(chest.x - chs.width / 2), sandY(chest.x) - chs.height + 3);
+  c.drawImage(chs, Math.round(chest.x - chs.width / 2), sandY(chest.x) - chs.height + 3);
   for (const p of food) {
     if (p.life < 4 && Math.floor(t * 6) % 2) continue;
     const pal = [['#7a3a10', '#c86a24', '#f0a050'], ['#6a5a10', '#b8a030', '#e8d870'], ['#6a1a10', '#b83a24', '#f07050']][p.c]!;
     const x = Math.round(p.x), y = Math.round(p.y);
-    midx.fillStyle = pal[0]!; midx.fillRect(x, y, 2, 2);
-    midx.fillStyle = pal[1]!; midx.fillRect(x, y, 2, 1);
-    midx.fillStyle = pal[2]!; midx.fillRect(x + (Math.floor(p.wob) % 2), y, 1, 1);
+    c.fillStyle = pal[0]!; c.fillRect(x, y, 2, 2);
+    c.fillStyle = pal[1]!; c.fillRect(x, y, 2, 1);
+    c.fillStyle = pal[2]!; c.fillRect(x + (Math.floor(p.wob) % 2), y, 1, 1);
   }
   const sn = snailSprites[snail.dir < 0 ? 1 : 0]!;
-  midx.drawImage(sn, Math.round(snail.x - sn.width / 2), sandY(snail.x) - sn.height + 3);
+  c.drawImage(sn, Math.round(snail.x - sn.width / 2), sandY(snail.x) - sn.height + 3);
   for (const s of shrimps) {
     const fr = s.pause > 0 ? 0 : Math.floor(s.t * 8) % 2;
     const sp = shrimpSprites[fr * 2 + (s.dir < 0 ? 1 : 0)]!;
-    midx.drawImage(sp, Math.round(s.x - sp.width / 2), sandY(s.x) - sp.height + 2);
+    c.drawImage(sp, Math.round(s.x - sp.width / 2), sandY(s.x) - sp.height + 2);
   }
   const order = [...fish].sort((a, b) => SPRITES[a.sp].w - SPRITES[b.sp].w);
   for (const f of order) {
     const s = fishSprite(f.sp, Math.floor(f.wag) % FRAMES.length, f.hue, f.face < 0);
     const sw = Math.max(2, Math.round(s.width * Math.min(1, Math.abs(f.face) * 1.2)));
     const y = Math.round(f.y - s.height / 2 + Math.sin(f.bob) * 1.2);
-    midx.drawImage(s, Math.round(f.x - sw / 2), y, sw, s.height);
-  }
-  c.imageSmoothingEnabled = false;
-  c.drawImage(mid, 0, 0, LW * P, LH * P);
-  c.imageSmoothingEnabled = true;
-
-  // caustics (soft, full-res)
-  if (light > 0.02) {
-    if (cauFrame++ % 2 === 0) updateCaustics(t);
-    c.globalCompositeOperation = 'lighter';
-    c.globalAlpha = 0.3 * light;
-    c.drawImage(cau, -mx * 6, 0, W + 12, H);
-    c.globalAlpha = 1;
-    c.globalCompositeOperation = 'source-over';
+    c.drawImage(s, Math.round(f.x - sw / 2), y, sw, s.height);
   }
 
-  // bubbles (hi-res glassy)
   for (const b of bubbles) {
-    const x = b.x * P, y = b.y * P, r = b.r * P * 0.9;
-    c.fillStyle = 'rgba(200, 245, 255, 0.10)';
-    c.strokeStyle = 'rgba(225, 252, 255, 0.55)';
-    c.lineWidth = Math.max(1, r * 0.16);
-    c.beginPath();
-    c.arc(x, y, r, 0, TAU);
-    c.fill();
-    c.stroke();
-    c.fillStyle = 'rgba(255,255,255,0.85)';
-    c.beginPath();
-    c.arc(x - r * 0.38, y - r * 0.38, r * 0.24, 0, TAU);
-    c.fill();
+    const s = bubbleSprites[clamp(Math.round(b.r), 1, 4) - 1]!;
+    c.drawImage(s, Math.round(b.x - s.width / 2), Math.round(b.y - s.height / 2));
   }
-
-  // ripples
   for (const r of ripples) {
-    const k = r.t / 1.4;
-    c.strokeStyle = `rgba(230,255,255,${0.4 * (1 - k)})`;
-    c.lineWidth = 1.5;
-    for (const m of [1, 0.6]) {
-      c.beginPath();
-      c.arc(r.x * P, r.y * P, (8 + k * 90) * m * (P / 2), 0, TAU);
-      c.stroke();
+    const rad = 3 + r.t * 34;
+    c.fillStyle = `rgba(230, 255, 255, ${0.8 * (1 - r.t)})`;
+    const n = Math.ceil(rad * 3);
+    for (let i = 0; i < n; i += 2) {
+      const a = (i / n) * TAU;
+      c.fillRect(Math.round(r.x + Math.cos(a) * rad), Math.round(r.y + Math.sin(a) * rad * 0.8), 1, 1);
     }
   }
-
-  // marine snow
   for (const m of motes) {
-    if (m.z > 0.92) continue;
-    const x = (m.x * W - mx * m.z * 30 + W) % W;
-    const y = m.y * H - my * m.z * 10;
-    const a = (0.2 + m.z * 0.5) * (0.6 + 0.4 * Math.sin(m.tw * 1.3));
-    c.fillStyle = `rgba(220, 250, 240, ${a * (0.5 + light * 0.5)})`;
-    const s = 0.8 + m.z * 2.2;
+    const x = Math.round((m.x * LW - mx * m.z * 10 + LW) % LW);
+    const y = Math.round(m.y * LH - my * m.z * 3);
+    const a = (0.25 + m.z * 0.45) * (0.6 + 0.4 * Math.sin(m.tw * 1.3)) * (0.5 + light * 0.5);
+    c.fillStyle = `rgba(225, 250, 240, ${a})`;
+    const s = m.z > 0.85 ? 2 : 1;
     c.fillRect(x, y, s, s);
   }
 
-  // foreground plants, big and out of focus
   drawFrontLayer(t);
-  c.globalAlpha = 0.9;
-  c.filter = `blur(${Math.round(4 + P * 2)}px)`;
-  c.drawImage(front, mx * 40 - 40, -my * 12 + H * 0.04, W + 80, ((W + 80) / front.width) * front.height);
-  c.filter = 'none';
-  c.globalAlpha = 1;
+  c.drawImage(front, Math.round(mx * 12) - PAR * 2, Math.round(-my * 4) + 4, front.width * 2, front.height * 2);
 
-  // night: everything dims and turns blue, then glows come out
   if (night > 0.01) {
     c.globalCompositeOperation = 'multiply';
     c.globalAlpha = night * 0.8;
     c.fillStyle = '#34488c';
-    c.fillRect(0, 0, W, H);
-    c.globalAlpha = 1;
+    c.fillRect(0, 0, LW, LH);
     c.globalCompositeOperation = 'lighter';
-    const mg = c.createRadialGradient(W * 0.72, -H * 0.15, 0, W * 0.72, -H * 0.15, H);
-    mg.addColorStop(0, `rgba(120, 150, 255, ${night * 0.22})`);
-    mg.addColorStop(1, 'rgba(120, 150, 255, 0)');
-    c.fillStyle = mg;
-    c.fillRect(0, 0, W, H);
+    const moon = rays[3];
+    if (moon) {
+      c.globalAlpha = night * 0.14;
+      c.drawImage(moon.spr, Math.round(LW * 0.62), 0);
+    }
+    c.globalAlpha = 1;
     c.globalCompositeOperation = 'source-over';
   }
 
-  // glow pass: neon tetras, treasure, food glints
+  // glows, still made of pixels
   c.globalCompositeOperation = 'lighter';
-  const boost = 0.35 + night * 1.3;
+  const boost = 0.3 + night * 1.2;
   for (const f of fish) {
     if (f.sp !== 'tetra') continue;
-    const r = 22 * P * 0.5;
-    c.globalAlpha = 0.28 * boost;
-    c.drawImage(GLOW_CYAN, f.x * P - r + f.face * 2 * P, f.y * P - r * 0.7, r * 2, r * 1.4);
+    c.globalAlpha = 0.3 * boost;
+    c.drawImage(HALO_CYAN, Math.round(f.x - 15 + f.face * 2), Math.round(f.y - 7));
   }
-  const cg = (chest.open ? 1 : 0.25) * (0.7 + 0.3 * Math.sin(t * 3));
-  const cr = 46 * P * 0.5;
-  c.globalAlpha = cg * (0.5 + night * 0.6);
-  c.drawImage(GLOW_GOLD, chest.x * P - cr, (sandY(chest.x) - 16) * P - cr, cr * 2, cr * 2);
+  c.globalAlpha = (chest.open ? 0.55 : 0.12) * (0.75 + 0.25 * Math.sin(t * 3)) * (0.7 + night * 0.6);
+  c.drawImage(HALO_GOLD, chest.x - 32, sandY(chest.x) - 38);
   if (night > 0.3) {
     for (const p of plants) {
       if (!p.hue) continue;
-      const r = 14 * P;
-      c.globalAlpha = (night - 0.3) * 0.25 * (0.6 + 0.4 * Math.sin(t + p.phase));
-      c.drawImage(GLOW_WARM, p.x * P - r, (sandY(p.x) - p.h * 0.85) * P - r, r * 2, r * 2);
+      c.globalAlpha = (night - 0.3) * 0.35 * (0.6 + 0.4 * Math.sin(t + p.phase));
+      c.drawImage(HALO_WARM, p.x - 13, Math.round(sandY(p.x) - p.h * 0.85) - 13);
+    }
+  }
+  for (const s of sparks) {
+    const k = 1 - Math.abs(s.t / 0.8 - 0.5) * 2;
+    c.globalAlpha = k * light * 0.8;
+    c.fillStyle = '#ffffff';
+    c.fillRect(Math.round(s.x), Math.round(s.y), 1, 1);
+    if (k > 0.5) {
+      c.fillStyle = '#c8fff4';
+      c.fillRect(Math.round(s.x) - 1, Math.round(s.y), 3, 1);
+      c.fillRect(Math.round(s.x), Math.round(s.y) - 1, 1, 3);
     }
   }
   c.globalAlpha = 1;
-
-  // close bokeh
-  for (const m of motes) {
-    if (m.z <= 0.92) continue;
-    const x = (m.x * W - mx * 60 + W) % W;
-    const y = m.y * H - my * 20;
-    const r = 20 + (m.z - 0.92) * 500;
-    c.globalAlpha = (0.25 + 0.2 * Math.sin(m.tw)) * (0.4 + light * 0.6);
-    c.drawImage(BOKEH, x - r, y - r, r * 2, r * 2);
-  }
-  c.globalAlpha = 1;
   c.globalCompositeOperation = 'source-over';
 
-  // surface shimmer
-  c.globalCompositeOperation = 'lighter';
-  c.strokeStyle = `rgba(220,255,250,${0.25 * light + 0.06})`;
-  c.lineWidth = 2;
-  c.beginPath();
-  for (let x = 0; x <= W; x += 8) {
-    const y = 7 + Math.sin(x * 0.02 + t * 1.6) * 2.5 + Math.sin(x * 0.007 - t * 0.7) * 3;
-    if (x === 0) c.moveTo(x, y);
-    else c.lineTo(x, y);
+  // water surface
+  for (let x = 0; x < LW; x++) {
+    const y = 3 + Math.round(Math.sin(x * 0.06 + t * 1.6) * 1.2 + Math.sin(x * 0.021 - t * 0.7) * 1.4);
+    c.fillStyle = lampOn ? '#d8fff8' : '#8ab0d8';
+    c.fillRect(x, y, 1, 1);
+    c.fillStyle = lampOn ? 'rgba(150, 235, 235, 0.6)' : 'rgba(80, 120, 180, 0.6)';
+    c.fillRect(x, y + 1, 1, 1);
+    if ((x * 13 + Math.floor(t * 4)) % 41 === 0) { c.fillStyle = '#ffffff'; c.fillRect(x, y - 1, 2, 1); }
   }
-  c.stroke();
-  c.globalCompositeOperation = 'source-over';
 
-  c.drawImage(vig, 0, 0, W, H);
-
+  c.drawImage(vig, 0, 0);
   requestAnimationFrame(frame);
 }
 
